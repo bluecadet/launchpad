@@ -365,6 +365,49 @@ describe("ScheduledJob", () => {
 		});
 
 		describe("cron jobs", () => {
+			it.each(["success", "failure"])(
+				"stays exhausted after a late retry %s until explicitly resumed",
+				async (outcome) => {
+					const dispatch = vi
+						.fn()
+						.mockReturnValueOnce(errAsync(new Error("first failure")))
+						.mockImplementationOnce(() =>
+							ResultAsync.fromSafePromise(
+								new Promise<void>((resolve) => setTimeout(resolve, 20_000)),
+							).andThen(() =>
+								outcome === "success" ? okAsync(undefined) : errAsync(new Error("late failure")),
+							),
+						)
+						.mockReturnValueOnce(errAsync(new Error("final failure")))
+						.mockReturnValue(okAsync(undefined));
+					const spec = getSpec({
+						interval: undefined,
+						cron: "* * * * *",
+						jitter: false,
+						retry: { forever: false, maxAttempts: 2 },
+					});
+					const job = new ScheduledJob("content.fetch", spec, { logger, dispatch });
+
+					job.start();
+					await vi.advanceTimersByTimeAsync(60_000 + 2 * 15_000);
+					expect(job.stoppedWithError).toBe(true);
+					expect(job.isRunning).toBe(true);
+
+					await vi.advanceTimersByTimeAsync(60_000);
+					expect(job.isRunning).toBe(false);
+					expect(job.stoppedWithError).toBe(true);
+					expect(job.attemptCount).toBe(2);
+					expect(job.lastErrorMessage).toBe("final failure");
+					expect(job.nextFireAt).toBeNull();
+					expect(dispatch).toHaveBeenCalledTimes(3);
+
+					job.resume();
+					await vi.advanceTimersByTimeAsync(30_000);
+					expect(dispatch).toHaveBeenCalledTimes(4);
+					expect(job.stoppedWithError).toBe(false);
+				},
+			);
+
 			it("a failure preempts the pre-armed wall-clock timer with a backoff retry", async () => {
 				const dispatch = vi.fn().mockReturnValue(errAsync(new Error("boom")));
 				const job = new ScheduledJob(
@@ -609,6 +652,30 @@ describe("ScheduledJob", () => {
 	});
 
 	describe("resume", () => {
+		it.each([false, true])(
+			"waits for a running interval before rearming (paused: %s)",
+			async (pauseFirst) => {
+				const dispatch = vi.fn(() =>
+					ResultAsync.fromSafePromise(new Promise<void>((resolve) => setTimeout(resolve, 90_000))),
+				);
+				const job = new ScheduledJob("content.fetch", getSpec({ jitter: false }), {
+					logger,
+					dispatch,
+				});
+
+				job.start();
+				await vi.advanceTimersByTimeAsync(60_000);
+				if (pauseFirst) job.pause();
+				job.resume();
+
+				expect(job.nextFireAt).toBeNull();
+				await vi.advanceTimersByTimeAsync(90_000 + 59_999);
+				expect(dispatch).toHaveBeenCalledTimes(1);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(dispatch).toHaveBeenCalledTimes(2);
+			},
+		);
+
 		it("re-anchors the job from `now`, discarding backoff state accumulated before the pause", async () => {
 			const dispatch = vi.fn().mockReturnValue(errAsync(new Error("boom")));
 			const job = new ScheduledJob("content.fetch", getSpec({ interval: "60s", jitter: false }), {

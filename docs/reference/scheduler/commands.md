@@ -11,7 +11,7 @@ The scheduler registers commands that control configured jobs. Dispatch them thr
 
 Pauses a named job, or every job when `job` is omitted. A pause cancels the pending interval, cron, or retry timer; a dispatch already in flight still finishes.
 
-Pausing during backoff cancels the retry. Resuming discards the previous attempt count and backoff state and starts a new schedule from the resume time.
+Pausing during backoff cancels the retry. Resuming discards the previous attempt count and backoff state.
 
 ## `scheduler.resume`
 
@@ -19,7 +19,7 @@ Pausing during backoff cancels the retry. Resuming discards the previous attempt
 { type: 'scheduler.resume', job?: 'content.fetch' }
 ```
 
-Resumes a named job from the current time, or every job when `job` is omitted. Resume clears retry state and revives a job that stopped after reaching `maxAttempts`.
+Resumes a named job from the current time, or every job when `job` is omitted. Resume clears retry state and revives a job that stopped after reaching `maxAttempts`. If an interval dispatch is still running, the scheduler waits for it to finish before scheduling the next interval or retry.
 
 ## `scheduler.trigger`
 
@@ -35,7 +35,9 @@ Each command rejects an unknown job id. Job ids must be dotted command ids, such
 
 ## Overlap behavior
 
-An interval job schedules its next run after the previous dispatch completes, so it never overlaps itself. Cron jobs stay anchored to wall-clock time and can fire while an earlier dispatch is still running. In either case, if the command rejects a dispatch because it is already in progress, the scheduler records an overlap skip instead of a failure and does not retry or back off.
+An interval job schedules its next run after the previous dispatch completes, so it never overlaps itself. Cron jobs stay anchored to wall-clock time and can fire while an earlier dispatch is still running. If a job reaches `maxAttempts`, late results from overlapping dispatches cannot clear the error or restart the schedule. Use `scheduler.resume` or `scheduler.trigger` to run it again.
+
+For either schedule, if the command rejects a dispatch because it is already in progress, the scheduler records an overlap skip instead of a failure and does not retry or back off.
 
 ## Hung dispatches (known limitation)
 

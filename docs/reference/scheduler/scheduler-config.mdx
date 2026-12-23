@@ -83,7 +83,7 @@ Set a duration for a fixed maximum jitter on either schedule type, or `false` to
 
 <ConfigReference id="scheduler-options" property="retry" />
 
-Failed dispatches retry before the normal schedule resumes. A successful dispatch resets the failure count and backoff. Choose a policy:
+Failed dispatches retry before the normal schedule resumes. A successful dispatch resets the failure count and backoff unless the job has already reached `maxAttempts`. Choose a policy:
 
 - Forever: omit `retry`, use `{}`, or set `forever: true`. Only this policy accepts `backoff` overrides; it rejects `maxAttempts`.
 - Limited: set `forever: false` and supply `maxAttempts`. This policy uses the default backoff curve and rejects `backoff` overrides.

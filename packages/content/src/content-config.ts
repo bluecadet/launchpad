@@ -10,7 +10,7 @@ export type ConfigContentSource = ContentSource | Promise<ContentSource>;
 
 /** Options for versioned output mode. */
 export interface VersioningOptions {
-	/** Number of versions to retain, in addition to the active version and any freshly-leased versions. `0` relies solely on the active-version and fresh-ack backstops. Defaults to `3`. */
+	/** Number of newest versions to keep. The sweep also keeps the active version and versions with fresh leases it reads. Defaults to `3`. */
 	keepVersions?: number;
 	/** How long an ack lease (`acks/<consumerId>.json`) stays fresh before the retention sweep ignores it. Accepts duration shorthand (e.g. `"30m"`) or milliseconds. Defaults to 30 minutes. */
 	ackTimeout?: string | number;
@@ -47,7 +47,7 @@ const versioningOptionsSchema = configSchema<VersioningOptions>()(
 			.int()
 			.min(0)
 			.describe(
-				"Number of versions to retain, in addition to the active version and fresh acks. 0 relies solely on those backstops.",
+				"Number of newest versions to keep. The sweep also keeps the active version and versions with fresh leases it reads.",
 			)
 			.default(3),
 		ackTimeout: durationSchema

@@ -4,7 +4,7 @@ title: "Live content refresh"
 > [!NOTE]
 > Requires `@bluecadet/launchpad` 3.0.0 or later.
 
-Live content refresh combines scheduled fetches with versioned content output. Applications read the [version manifest](../reference/content/version-manifest.md), reload when its `versionId` changes, and can hold a loaded version with an acknowledgment lease.
+Live content refresh combines scheduled fetches with versioned content output. Applications read the [version manifest](../reference/content/version-manifest.md), reload when its `versionId` changes, and can [extend retention](../reference/content/version-manifest.md#acknowledging-a-version) with an acknowledgment lease.
 
 ## Naive recipe
 

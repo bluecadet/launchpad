@@ -111,7 +111,7 @@ content({
 });
 ```
 
-`keepVersions` must be a non-negative integer; Launchpad always keeps the active version and versions with fresh leases. `ackTimeout` accepts duration shorthand or milliseconds.
+`keepVersions` must be a non-negative integer. Launchpad also keeps the active version and versions with fresh leases it reads during [cleanup](./versioning.md#retention-and-cleanup). `ackTimeout` accepts duration shorthand or milliseconds.
 
 <ConfigFieldTable id="content-options" property="versioning" caption="Object fields (relative to versioning)" />
 

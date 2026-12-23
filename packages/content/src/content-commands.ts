@@ -47,8 +47,8 @@ export type ContentRestoreCommand = BaseCommand & {
 };
 
 /**
- * Write/renew an ack lease for a consumer, extending retention of a named version
- * beyond keep-N for as long as the lease stays fresh. Only meaningful under versioning.
+ * Write a consumer lease for versioned output. A sweep keeps the version if it reads
+ * the fresh lease. A renewal cannot cancel a deletion the sweep has already planned.
  */
 export type ContentAckCommand = BaseCommand & {
 	type: "content.ack";

@@ -4,6 +4,7 @@ import { errAsync } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAckFilePath, getAcksDirPath } from "../acks.js";
 import { content } from "../launchpad-content.js";
+import * as ManifestUtils from "../manifest.js";
 import { getVersionsDirPath, sweepVersions } from "../retention-sweep.js";
 import * as FileUtils from "../utils/file-utils.js";
 
@@ -17,13 +18,13 @@ function makeVersionDir(versionId: string) {
 	return versionPath;
 }
 
-function writeManifest(activeVersionId: string) {
+function writeManifest(activeVersionId: string, directory = activeVersionId) {
 	vol.writeFileSync(
 		`${DOWNLOAD_PATH}/manifest.json`,
 		JSON.stringify({
 			schemaVersion: 1,
 			versionId: activeVersionId,
-			versionPath: `versions/${activeVersionId}`,
+			versionPath: `versions/${directory}`,
 			generatedAt: "2026-07-14T15:30:47.000Z",
 			sources: [{ sourceId: "source1", path: "source1" }],
 		}),
@@ -64,7 +65,7 @@ describe("sweepVersions", () => {
 		});
 	});
 
-	it("keeps only the newest N version dirs when there's no active version or acks", async () => {
+	it("keeps only the newest N version dirs when the active version is newest and there are no acks", async () => {
 		for (const versionId of [
 			"20260101T000000Z",
 			"20260102T000000Z",
@@ -74,6 +75,7 @@ describe("sweepVersions", () => {
 		]) {
 			makeVersionDir(versionId);
 		}
+		writeManifest("20260105T000000Z");
 		const logger = createMockLogger();
 
 		const result = (
@@ -90,6 +92,55 @@ describe("sweepVersions", () => {
 		expect(vol.existsSync(`${getVersionsDirPath(DOWNLOAD_PATH)}/20260101T000000Z`)).toBe(false);
 		expect(vol.existsSync(`${getVersionsDirPath(DOWNLOAD_PATH)}/20260105T000000Z`)).toBe(true);
 	});
+
+	it.each([0, 1, 3])(
+		"preserves every directory on a transient manifest read failure with keepVersions=%i",
+		async (keepVersions) => {
+			const active = "20260101T000000Z";
+			const orphans = ["20260102T000000Z", "20260103T000000Z", "20260104T000000Z"];
+			const activePath = makeVersionDir(active);
+			for (const orphan of orphans) makeVersionDir(orphan);
+			writeManifest(active);
+			const logger = createMockLogger();
+			const retention = { keepVersions, ackTimeout: ACK_TIMEOUT_MS };
+			vi.spyOn(ManifestUtils, "readManifest").mockResolvedValueOnce({
+				status: "invalid",
+				error: new ManifestUtils.ManifestError("Read failed"),
+			});
+
+			const skipped = (await sweepVersions(DOWNLOAD_PATH, retention, logger))._unsafeUnwrap();
+
+			expect(skipped.retainedVersionIds).toEqual([active, ...orphans]);
+			expect(skipped.deletedVersionIds).toEqual([]);
+			expect(skipped.pendingDeleteVersionIds).toEqual([]);
+			expect(vol.existsSync(`${activePath}/source1/file.json`)).toBe(true);
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Read failed"));
+
+			const next = (await sweepVersions(DOWNLOAD_PATH, retention, logger))._unsafeUnwrap();
+			expect(next.activeVersion?.versionId).toBe(active);
+			expect(next.deletedVersionIds).toEqual(orphans.slice(0, orphans.length - keepVersions));
+		},
+	);
+
+	it.each(["missing", "malformed", "mismatched", "dangling"])(
+		"skips version deletion when the manifest is %s",
+		async (problem) => {
+			const versionId = "20260101T000000Z";
+			const versionPath = makeVersionDir(versionId);
+			if (problem === "malformed") vol.writeFileSync(`${DOWNLOAD_PATH}/manifest.json`, "{");
+			if (problem === "mismatched") writeManifest("other", versionId);
+			if (problem === "dangling") writeManifest("other");
+			const logger = createMockLogger();
+			const result = (
+				await sweepVersions(DOWNLOAD_PATH, { keepVersions: 0, ackTimeout: ACK_TIMEOUT_MS }, logger)
+			)._unsafeUnwrap();
+
+			expect(result.retainedVersionIds).toEqual([versionId]);
+			expect(result.deletedVersionIds).toEqual([]);
+			expect(vol.existsSync(versionPath)).toBe(true);
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("manifest"));
+		},
+	);
 
 	it("extends retention for the manifest's active version even if older than keep-N", async () => {
 		for (const versionId of [
@@ -119,6 +170,7 @@ describe("sweepVersions", () => {
 		for (const versionId of ["20260101T000000Z", "20260102T000000Z", "20260103T000000Z"]) {
 			makeVersionDir(versionId);
 		}
+		writeManifest("20260103T000000Z");
 		const now = new Date("2026-07-14T15:35:00.000Z");
 		writeAck("kiosk-1", "20260101T000000Z", now);
 		const logger = createMockLogger();
@@ -139,10 +191,38 @@ describe("sweepVersions", () => {
 		]);
 	});
 
+	it("honors a renewal that arrives while the sweep checks the manifest", async () => {
+		const loaded = "20260101T000000Z";
+		const active = "20260102T000000Z";
+		makeVersionDir(loaded);
+		makeVersionDir(active);
+		writeManifest(active);
+		const now = new Date();
+		writeAck("kiosk", loaded, new Date(now.getTime() - ACK_TIMEOUT_MS - 1000));
+		const readManifest = ManifestUtils.readManifest;
+		vi.spyOn(ManifestUtils, "readManifest").mockImplementationOnce((root) => {
+			writeAck("kiosk", loaded, now);
+			return readManifest(root);
+		});
+
+		const result = (
+			await sweepVersions(
+				DOWNLOAD_PATH,
+				{ keepVersions: 0, ackTimeout: ACK_TIMEOUT_MS },
+				createMockLogger(),
+				now,
+			)
+		)._unsafeUnwrap();
+
+		expect(result.retainedVersionIds).toEqual([loaded, active]);
+		expect(result.acks[0]?.fresh).toBe(true);
+	});
+
 	it("honors an ack lease written by the content.ack command exactly like a hand-written one", async () => {
 		for (const versionId of ["20260101T000000Z", "20260102T000000Z", "20260103T000000Z"]) {
 			makeVersionDir(versionId);
 		}
+		writeManifest("20260103T000000Z");
 
 		const factory = content({
 			downloadPath: "downloads",
@@ -179,6 +259,7 @@ describe("sweepVersions", () => {
 		for (const versionId of ["20260101T000000Z", "20260102T000000Z", "20260103T000000Z"]) {
 			makeVersionDir(versionId);
 		}
+		writeManifest("20260103T000000Z");
 		const mtime = new Date("2026-07-14T15:00:00.000Z");
 		writeAck("kiosk-1", "20260101T000000Z", mtime);
 		const now = new Date(mtime.getTime() + ACK_TIMEOUT_MS + 1000);
@@ -251,6 +332,7 @@ describe("sweepVersions", () => {
 		for (const versionId of ["20260101T000000Z", "20260102T000000Z"]) {
 			makeVersionDir(versionId);
 		}
+		writeManifest("20260102T000000Z");
 		vol.mkdirSync(getAcksDirPath(DOWNLOAD_PATH), { recursive: true });
 		const logger = createMockLogger();
 
@@ -268,6 +350,7 @@ describe("sweepVersions", () => {
 		makeVersionDir("20260101T000000Z");
 		makeVersionDir("20260102T000000Z"); // never promoted; no manifest entry, no ack
 		makeVersionDir("20260103T000000Z");
+		writeManifest("20260103T000000Z");
 		const logger = createMockLogger();
 
 		const result = (
@@ -282,6 +365,7 @@ describe("sweepVersions", () => {
 		makeVersionDir("20260101T000000Z");
 		makeVersionDir("20260102T000000Z");
 		makeVersionDir("20260103T000000Z");
+		writeManifest("20260103T000000Z");
 
 		const realRemove = FileUtils.remove;
 		const removeSpy = vi.spyOn(FileUtils, "remove").mockImplementation((dir, options) => {
@@ -308,6 +392,7 @@ describe("sweepVersions", () => {
 	it("re-derives eligibility fresh on the next sweep, retrying a pending-delete dir", async () => {
 		makeVersionDir("20260101T000000Z");
 		makeVersionDir("20260102T000000Z");
+		writeManifest("20260102T000000Z");
 		const logger = createMockLogger();
 
 		const realRemove = FileUtils.remove;

@@ -1,5 +1,17 @@
 # @bluecadet/launchpad
 
+## 4.1.3
+
+### Patch Changes
+
+- Keep the persistent controller running when `monitor start` follows `monitor stop` by reusing its in-process PM2 daemon. Repeated starts now skip apps that PM2 reports as online. Use `monitor restart` to replace running apps. ([#336](https://github.com/bluecadet/launchpad/pull/336))
+- Skip version deletion and log a warning when Launchpad cannot identify the active directory from `manifest.json`. Check consumer leases after reading the manifest so renewals during that read count toward retention. A renewal after the lease check cannot cancel deletion. ([#336](https://github.com/bluecadet/launchpad/pull/336))
+- Resuming a running interval job now waits for the current dispatch to finish before scheduling another. Late cron results no longer restart a job that reached `maxAttempts` or overwrite its final error. ([#336](https://github.com/bluecadet/launchpad/pull/336))
+- Updated dependencies:
+  - @bluecadet/launchpad-monitor@4.0.3
+  - @bluecadet/launchpad-content@4.0.4
+  - @bluecadet/launchpad-scheduler@4.0.2
+
 ## 4.1.2
 
 ### Patch Changes

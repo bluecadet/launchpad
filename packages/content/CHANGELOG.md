@@ -1,5 +1,11 @@
 # @bluecadet/launchpad-content
 
+## 4.0.4
+
+### Patch Changes
+
+- Skip version deletion and log a warning when Launchpad cannot identify the active directory from `manifest.json`. Check consumer leases after reading the manifest so renewals during that read count toward retention. A renewal after the lease check cannot cancel deletion. ([#336](https://github.com/bluecadet/launchpad/pull/336))
+
 ## 4.0.3
 
 ### Patch Changes

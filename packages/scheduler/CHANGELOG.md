@@ -1,5 +1,11 @@
 # @bluecadet/launchpad-scheduler
 
+## 4.0.2
+
+### Patch Changes
+
+- Resuming a running interval job now waits for the current dispatch to finish before scheduling another. Late cron results no longer restart a job that reached `maxAttempts` or overwrite its final error. ([#336](https://github.com/bluecadet/launchpad/pull/336))
+
 ## 4.0.1
 
 ### Patch Changes

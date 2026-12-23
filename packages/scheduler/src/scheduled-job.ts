@@ -30,7 +30,7 @@ export type DispatchOutcome = "success" | "overlapSkip" | "failure";
  * command's own guard, and rejection is treated as a skip rather than a failure.
  *
  * A real dispatch failure (anything but an overlap skip) starts its own backoff retry
- * loop in place of the normal cadence; the loop resets on any success. Overlap skips are
+ * loop in place of the normal cadence. Success resets the loop unless it has exhausted. Skips are
  * exempt from retry bookkeeping entirely — they don't touch the attempt count or backoff.
  */
 export class ScheduledJob {
@@ -63,7 +63,7 @@ export class ScheduledJob {
 		return this._retryPolicy.attemptCount;
 	}
 
-	/** Outcome of the most recently completed dispatch, or `null` before the first one. */
+	/** Last outcome applied to this job. Late completions cannot replace an exhausted result. */
 	get lastOutcome(): DispatchOutcome | null {
 		return this._status.lastOutcome;
 	}
@@ -175,7 +175,7 @@ export class ScheduledJob {
 	}
 
 	private scheduleNext(from: Date): void {
-		if (this._stopped || this._status.stoppedWithError) {
+		if (this._stopped || this.stoppedWithError || (!this._isWallClockAnchored && this.isRunning)) {
 			this.notifyStateChange();
 			return;
 		}
@@ -210,12 +210,13 @@ export class ScheduledJob {
 		);
 	}
 
-	/** Applies a dispatch outcome to run state. Returns whether the job just exhausted. */
+	/** Returns whether the job is exhausted, including when an overlapping dispatch exhausted it. */
 	private applyOutcome(
 		outcome: DispatchOutcome,
 		completedAt: Date,
 		errorMessage: string | null,
 	): boolean {
+		if (this.stoppedWithError) return true;
 		this._status.lastOutcome = outcome;
 
 		if (outcome === "success") {

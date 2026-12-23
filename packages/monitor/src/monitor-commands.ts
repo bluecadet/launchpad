@@ -13,7 +13,7 @@ const appNamesSchema = z.union([z.string(), z.array(z.string())]).optional();
  */
 export type MonitorConnectCommand = BaseCommand & {
 	type: "monitor.connect";
-	ensureDaemonOwnership?: boolean; // Kill existing daemon if running
+	ensureDaemonOwnership?: boolean; // Take over an external daemon if configured
 };
 
 /**
@@ -24,7 +24,7 @@ export type MonitorDisconnectCommand = BaseCommand & {
 };
 
 /**
- * Start one or more apps
+ * Start the requested apps, skipping those PM2 already reports as online.
  */
 export type MonitorStartCommand = BaseCommand & {
 	type: "monitor.start";

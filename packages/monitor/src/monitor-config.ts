@@ -162,7 +162,7 @@ const appConfigSchema = configSchema<AppConfig>()(
 export interface MonitorConfig {
 	/** A list of apps to launch and monitor. Defaults to `[]`. */
 	apps?: AppConfig[];
-	/** Set this to true to delete existing PM2 processes before connecting. If you're running volatile apps or your node process might be quit unexpectedly, this can be helpful to start with a clean slate on startup. Defaults to `true`. */
+	/** Delete processes in an external PM2 daemon before connecting. Does not replace the controller's own daemon. Defaults to `true`. */
 	deleteExistingBeforeConnect?: boolean;
 	/** Advanced configuration for the Windows API, e.g. for managing foreground/minimized/hidden windows. */
 	windowsApi?: WindowsApiConfig;
@@ -177,7 +177,7 @@ export const monitorConfigSchema = configSchema<MonitorConfig>()(
 			.boolean()
 			.default(true)
 			.describe(
-				"Set this to true to delete existing PM2 processes before connecting. If you're running volatile apps or your node process might be quit unexpectedly, this can be helpful to start with a clean slate on startup.",
+				"Delete processes in an external PM2 daemon before connecting. Does not replace the controller's own daemon.",
 			),
 		windowsApi: windowsApiConfigSchema
 			.describe(

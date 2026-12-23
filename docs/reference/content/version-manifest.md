@@ -74,9 +74,9 @@ The file holds only the loaded version id:
 
 Use a stable consumer id that is safe as a filename. Rewrite the file periodically as a heartbeat. Launchpad judges freshness by the file's modification time and ignores any timestamp in the JSON.
 
-A fresh lease keeps its version in addition to the normal keep count. Once the file is older than `ackTimeout` (30 minutes by default), Launchpad ignores the lease and the version becomes eligible for deletion. Renew well within `ackTimeout` so one missed heartbeat does no harm.
+Each cleanup sweep keeps the versions named by the fresh leases it reads. Once the file is older than `ackTimeout` (30 minutes by default), Launchpad ignores the lease and the version becomes eligible for deletion. Renew well within `ackTimeout` so one missed heartbeat does no harm.
 
-A lease extends retention but cannot block cleanup forever. An application without a lease must reload promptly after detecting a new `versionId`, because Launchpad can delete its old version once it falls outside normal retention.
+A lease is advisory. Writing the file or receiving a successful `content.ack` response does not stop a sweep that already checked leases. If your application can no longer open files in the loaded version, read `manifest.json` again and load the active version.
 
 Node consumers connected to a running Launchpad daemon can renew the lease with `content.ack` instead, and read the active manifest without knowing its location with [`content.manifest.read`](./refetch-checker.md#manifest-discovery). See the [IPCClient consumer recipe](../../recipes/live-content-refresh.md#node-consumers-with-ipcclient).
 

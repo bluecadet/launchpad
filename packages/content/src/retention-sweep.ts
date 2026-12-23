@@ -35,10 +35,26 @@ export function getVersionsDirPath(downloadPath: string): string {
 	return path.join(downloadPath, VERSIONS_DIRNAME);
 }
 
-function listVersionDirs(versionsDir: string): ResultAsync<string[], never> {
-	return FileUtils.listDir(versionsDir)
-		.map((entries) => entries.filter((entry) => FileUtils.isDir(path.join(versionsDir, entry))))
-		.orElse(() => okAsync<string[]>([]));
+function listVersionDirs(
+	versionsDir: string,
+	logger: Pick<Logger, "warn">,
+): ResultAsync<string[], never> {
+	return ResultAsync.fromPromise(
+		fs.promises.readdir(versionsDir, { withFileTypes: true }),
+		(error) => error,
+	)
+		.map((entries) =>
+			entries
+				.filter((entry) => entry.isDirectory())
+				.map((entry) => entry.name)
+				.sort(),
+		)
+		.orElse((error) => {
+			if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+				logger.warn(`Skipping version cleanup: failed to list ${versionsDir}: ${String(error)}`);
+			}
+			return okAsync<string[]>([]);
+		});
 }
 
 /**
@@ -78,28 +94,88 @@ function reapStaleTempManifests(
 		});
 }
 
-function readActiveVersion(downloadPath: string): ResultAsync<SweepResult["activeVersion"], never> {
-	return ResultAsync.fromSafePromise(ManifestUtils.readManifest(downloadPath)).map((result) =>
-		result.status === "ok"
-			? {
-					versionId: result.manifest.versionId,
-					promotedAt: new Date(result.manifest.generatedAt),
-				}
-			: undefined,
-	);
+function readActiveVersion(
+	downloadPath: string,
+	versionIds: string[],
+	logger: Pick<Logger, "warn">,
+): ResultAsync<SweepResult["activeVersion"], never> {
+	if (versionIds.length === 0) return okAsync(undefined);
+
+	return ResultAsync.fromSafePromise(ManifestUtils.readManifest(downloadPath)).map((result) => {
+		if (result.status !== "ok") {
+			const reason = result.status === "missing" ? "file not found" : result.error.message;
+			logger.warn(
+				`Skipping version cleanup at ${downloadPath}: cannot read manifest.json (${reason}).`,
+			);
+			return undefined;
+		}
+
+		const { versionId, versionPath, generatedAt } = result.manifest;
+		if (versionPath !== `${VERSIONS_DIRNAME}/${versionId}` || !versionIds.includes(versionId)) {
+			logger.warn(
+				`Skipping version cleanup at ${downloadPath}: manifest.json does not identify an existing version directory for ${versionId}.`,
+			);
+			return undefined;
+		}
+
+		return { versionId, promotedAt: new Date(generatedAt) };
+	});
 }
 
-/**
- * Runs the keep-N retention sweep for versioned output. The retention set is the `keepVersions`
- * newest version dirs by name (lexical sort equals chronological order, since version ids
- * are UTC timestamps) union the manifest's active version union any versionId named by a
- * fresh ack lease. Everything else under `versions/` is deleted.
- *
- * Deletion is best-effort and idempotent: a dir that fails to fully delete (e.g. a locked
- * file on Windows) is left in place and reported as pending-delete. The retention set is
- * re-derived from scratch on every call, so a pending-delete dir is simply reconsidered next
- * sweep -- no separate orphan tracking is needed, crash debris ages out under the same rule.
- */
+function applyRetention(
+	versionsDir: string,
+	sortedIds: string[],
+	activeVersion: SweepResult["activeVersion"],
+	keepVersions: number,
+	acks: AckLease[],
+	logger: Pick<Logger, "warn">,
+): ResultAsync<SweepResult, never> {
+	if (!activeVersion) {
+		return okAsync({
+			retainedVersionIds: sortedIds,
+			deletedVersionIds: [],
+			pendingDeleteVersionIds: [],
+			acks,
+		});
+	}
+
+	const retentionSet = new Set(keepVersions > 0 ? sortedIds.slice(-keepVersions) : []);
+	retentionSet.add(activeVersion.versionId);
+	for (const ack of acks) {
+		if (ack.fresh) retentionSet.add(ack.versionId);
+	}
+
+	const retainedVersionIds = sortedIds.filter((versionId) => retentionSet.has(versionId));
+	const candidateVersionIds = sortedIds.filter((versionId) => !retentionSet.has(versionId));
+
+	return ResultAsync.combine(
+		candidateVersionIds.map((versionId) =>
+			FileUtils.remove(path.join(versionsDir, versionId), {
+				maxRetries: REMOVE_MAX_RETRIES,
+				retryDelay: REMOVE_RETRY_DELAY_MS,
+			})
+				.map(() => ({ versionId, deleted: true as const }))
+				.orElse((error) => {
+					logger.warn(
+						`Failed to remove version directory ${versionId} during retention sweep, will retry next sweep: ${error.message}`,
+					);
+					return okAsync({ versionId, deleted: false as const });
+				}),
+		),
+	).map((outcomes) => ({
+		activeVersion,
+		retainedVersionIds,
+		deletedVersionIds: outcomes
+			.filter((outcome) => outcome.deleted)
+			.map((outcome) => outcome.versionId),
+		pendingDeleteVersionIds: outcomes
+			.filter((outcome) => !outcome.deleted)
+			.map((outcome) => outcome.versionId),
+		acks,
+	}));
+}
+
+/** Recompute retention on each sweep so failed deletes and orphans are retried without a journal. */
 export function sweepVersions(
 	downloadPath: string,
 	retention: { keepVersions: number; ackTimeout: number },
@@ -107,79 +183,21 @@ export function sweepVersions(
 	now: Date = new Date(),
 ): ResultAsync<SweepResult, never> {
 	const versionsDir = getVersionsDirPath(downloadPath);
-
-	// Acks are snapshotted once here, then versions are deleted below. An ack written for an
-	// out-of-keep-N version *between* this read and its deletion is missed and the version is
-	// swept. This TOCTOU window is bounded and by design: keep-N is the hard retention rule, and
-	// a version lost this way is re-established by the next fetch, so a consumer re-acks then.
-	return reapStaleTempManifests(downloadPath, logger, now).andThen(() =>
-		readAckLeases(downloadPath, retention.ackTimeout, logger, now).andThen((acks) =>
-			FileUtils.pathExists(versionsDir)
-				.orElse((error) => {
-					logger.warn(`Failed to check for versions directory at ${versionsDir}: ${error.message}`);
-					return okAsync(false);
-				})
-				.andThen((versionsDirExists) => {
-					if (!versionsDirExists) {
-						return okAsync<SweepResult>({
-							retainedVersionIds: [],
-							deletedVersionIds: [],
-							pendingDeleteVersionIds: [],
-							acks,
-						});
-					}
-
-					return listVersionDirs(versionsDir).andThen((versionIds) =>
-						readActiveVersion(downloadPath).andThen((activeVersion) => {
-							const sortedIds = [...versionIds].sort();
-							const newestKept =
-								retention.keepVersions > 0 ? sortedIds.slice(-retention.keepVersions) : [];
-							const retentionSet = new Set(newestKept);
-
-							if (activeVersion) {
-								retentionSet.add(activeVersion.versionId);
-							}
-							for (const ack of acks) {
-								if (ack.fresh) {
-									retentionSet.add(ack.versionId);
-								}
-							}
-
-							const retainedVersionIds = sortedIds.filter((versionId) =>
-								retentionSet.has(versionId),
-							);
-							const candidateVersionIds = sortedIds.filter(
-								(versionId) => !retentionSet.has(versionId),
-							);
-
-							return ResultAsync.combine(
-								candidateVersionIds.map((versionId) =>
-									FileUtils.remove(path.join(versionsDir, versionId), {
-										maxRetries: REMOVE_MAX_RETRIES,
-										retryDelay: REMOVE_RETRY_DELAY_MS,
-									})
-										.map(() => ({ versionId, deleted: true as const }))
-										.orElse((error) => {
-											logger.warn(
-												`Failed to remove version directory ${versionId} during retention sweep, will retry next sweep: ${error.message}`,
-											);
-											return okAsync({ versionId, deleted: false as const });
-										}),
-								),
-							).map((outcomes) => ({
-								...(activeVersion ? { activeVersion } : {}),
-								retainedVersionIds,
-								deletedVersionIds: outcomes
-									.filter((outcome) => outcome.deleted)
-									.map((outcome) => outcome.versionId),
-								pendingDeleteVersionIds: outcomes
-									.filter((outcome) => !outcome.deleted)
-									.map((outcome) => outcome.versionId),
-								acks,
-							}));
-						}),
-					);
-				}),
-		),
-	);
+	return reapStaleTempManifests(downloadPath, logger, now)
+		.andThen(() => listVersionDirs(versionsDir, logger))
+		.andThen((versionIds) =>
+			readActiveVersion(downloadPath, versionIds, logger).andThen((activeVersion) =>
+				// Sample leases last. A renewal after this read cannot cancel a pending deletion.
+				readAckLeases(downloadPath, retention.ackTimeout, logger, now).andThen((acks) =>
+					applyRetention(
+						versionsDir,
+						versionIds,
+						activeVersion,
+						retention.keepVersions,
+						acks,
+						logger,
+					),
+				),
+			),
+		);
 }

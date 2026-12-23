@@ -29,7 +29,7 @@ content({
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `versioning` | `boolean \| { keepVersions?: number; ackTimeout?: string \| number }` | `false` | Enables versioned output. |
-| `keepVersions` | `number` | `3` | Number of newest version directories to keep. The active version and versions named by fresh ack leases are kept in addition. |
+| `keepVersions` | `number` | `3` | Number of newest version directories to keep. Launchpad also keeps the active version and versions with fresh leases it reads during cleanup. |
 | `ackTimeout` | `string \| number` | `"30m"` | How long an ack lease stays fresh. Accepts milliseconds or duration strings such as `"30s"`, `"5m"`, and `"2h"`. |
 
 ## Publishing a version
@@ -50,11 +50,13 @@ After each successful versioned fetch, Launchpad tries to delete every directory
 
 - the `keepVersions` newest version directories by version id
 - the version named by the current manifest
-- any version named by a fresh consumer ack lease
+- any version named by a fresh consumer ack lease that the sweep reads
+
+If `manifest.json` is missing, unreadable, invalid, or does not identify an existing version directory, Launchpad logs a warning and skips version deletion. The next successful versioned fetch tries cleanup again.
 
 Deletion is best-effort. A locked directory, including one partially deleted on Windows, stays eligible and is retried after the next successful versioned fetch. Orphans follow the same rule and age out normally.
 
-Fresh ack leases extend retention but never make a version permanent. The sweep ignores a lease older than `ackTimeout`. See [acknowledging a version](./version-manifest.md#acknowledging-a-version) for the consumer-side protocol.
+Launchpad reads leases after checking the manifest. A renewal that arrives after the sweep reads the lease cannot cancel a deletion. The sweep ignores a lease older than `ackTimeout`. See [acknowledging a version](./version-manifest.md#acknowledging-a-version) for the consumer-side protocol.
 
 ## Failure and clear behavior
 

@@ -825,6 +825,15 @@ describe("Fetch Stages", () => {
 			vol.mkdirSync("/downloads/versions/20260101T000000Z", { recursive: true });
 			vol.mkdirSync("/downloads/versions/20260102T000000Z", { recursive: true });
 			vol.mkdirSync("/downloads/versions/20260103T000000Z", { recursive: true });
+			(
+				await ManifestUtils.writeManifest("/downloads", {
+					schemaVersion: 1,
+					versionId: "20260103T000000Z",
+					versionPath: "versions/20260103T000000Z",
+					generatedAt: "2026-01-03T00:00:00.000Z",
+					sources: [],
+				})
+			)._unsafeUnwrap();
 
 			const context = createMockFetchContext({
 				config: createMockContentConfig({ versioning: { keepVersions: 1, ackTimeout: 1_800_000 } }),

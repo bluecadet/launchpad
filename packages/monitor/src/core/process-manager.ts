@@ -6,13 +6,24 @@ import { PM2Error } from "../errors.js";
 
 export class ProcessManager {
 	#logger: Logger;
+	#hostsDaemon = false;
 
 	constructor(logger: Logger) {
 		this.#logger = logger;
 	}
 
+	get hostsDaemon(): boolean {
+		return this.#hostsDaemon;
+	}
+
 	connect(): ResultAsync<void, PM2Error> {
-		return wrapPm2Function("Failed to connect to PM2", (cb) => pm2.connect(true, cb));
+		// PM2 returns this metadata at runtime but omits it from its callback types.
+		// With no-daemon mode, a new instance lives in this process even after disconnect().
+		return wrapPm2Function<{ new_pm2_instance: boolean }>("Failed to connect to PM2", (cb) =>
+			pm2.connect(true, cb),
+		).map((connection) => {
+			this.#hostsDaemon ||= connection?.new_pm2_instance === true;
+		});
 	}
 
 	disconnect(): Result<void, PM2Error> {

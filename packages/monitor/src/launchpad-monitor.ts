@@ -89,11 +89,18 @@ function _handleExistingDaemon(
 function connect(ctx: MonitorActionContext, ensureDaemonOwnership = true) {
 	ctx.eventBus.emit("monitor:connect:start", {});
 
+	// monitor stop leaves the in-process daemon and its bus connected. Reuse them:
+	// killing that daemon would also terminate the controller hosting it.
+	if (ctx.processManager.hostsDaemon && ctx.busManager.isConnected) {
+		ctx.eventBus.emit("monitor:connect:done", {});
+		return okAsync(undefined);
+	}
+
 	return ctx.busManager
 		.disconnect()
 		.asyncAndThen(() => ctx.processManager.isDaemonRunning())
 		.andThen((isDaemonRunning) => {
-			if (ensureDaemonOwnership && isDaemonRunning) {
+			if (ensureDaemonOwnership && isDaemonRunning && !ctx.processManager.hostsDaemon) {
 				return _handleExistingDaemon(ctx.config, ctx, ctx.processManager);
 			}
 			return okAsync(undefined);
@@ -133,6 +140,26 @@ function disconnect(ctx: MonitorActionContext): ResultAsync<void, Error> {
 		});
 }
 
+function selectAppsToStart(
+	ctx: MonitorActionContext,
+	names: string[],
+): ResultAsync<string[], Error> {
+	if (names.length === 0) return okAsync([]);
+
+	// PM2 can restart an online process on start(). Check the live list once per batch:
+	// the monitor's last command result can be stale after a crash or autorestart.
+	return ctx.processManager.getProcesses().map((processes) => {
+		const pending = new Set(names);
+		const configured = new Set(ctx.appManager.getAllAppNames());
+		for (const { name, pid, pm_id, pm2_env } of processes) {
+			if (!name || !configured.has(name) || pm2_env?.status !== "online" || !pid) continue;
+			if (!pending.delete(name)) continue;
+			ctx.stateManager.updateAppStatus(name, { status: "online", pid, pm2Id: pm_id });
+		}
+		return [...pending];
+	});
+}
+
 function start(
 	ctx: MonitorActionContext,
 	appNames: string | string[] | null = null,
@@ -146,15 +173,13 @@ function start(
 			return okAsync(undefined);
 		})
 		.andThen(() => ctx.appManager.validateAppNames(appNames))
-		.andThen((validatedNames) => {
-			if (!validatedNames || validatedNames.length === 0) {
-				ctx.logger.warn("No apps configured to start");
-				return okAsync(undefined);
-			}
-			ctx.logger.info(`Starting app(s): ${validatedNames.join(", ")}`);
+		.andThen((names) => selectAppsToStart(ctx, names))
+		.andThen((pending) => {
+			if (pending.length === 0) return okAsync(undefined);
+			ctx.logger.info(`Starting app(s): ${pending.join(", ")}`);
 
 			return ResultAsync.combine(
-				validatedNames.map((name) =>
+				pending.map((name) =>
 					ctx.appManager
 						.startApp(name)
 						.andThrough((process) => {
@@ -166,7 +191,7 @@ function start(
 							return errAsync(error);
 						}),
 				),
-			).andThen(() => ctx.appManager.applyWindowSettings(validatedNames));
+			).andThen(() => ctx.appManager.applyWindowSettings(pending));
 		});
 }
 

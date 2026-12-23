@@ -73,6 +73,12 @@ export default defineConfig({
 });
 ```
 
+## Stopping and starting apps
+
+With a persistent controller running, `launchpad monitor stop` stops the monitored apps but leaves the controller and its PM2 connection running. Run `launchpad monitor start` to start the apps again on the same controller. Use `launchpad status` to check the new app PIDs, or `launchpad stop` to shut down the controller and its apps.
+
+`monitor.start` skips configured apps that PM2 reports as online. You can retry a batch without restarting apps that started successfully. To replace running processes, use `launchpad monitor restart` or the `monitor.restart` command.
+
 ## Configuration
 
 A `MonitorConfig` object configures the monitor. It specifies:

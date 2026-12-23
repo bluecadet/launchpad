@@ -40,6 +40,20 @@ describe("ProcessManager", () => {
 			expect(result.isOk()).toBe(true);
 		});
 
+		it("retains ownership of an in-process daemon across client disconnects", async () => {
+			pm2.connect = vi
+				.fn()
+				.mockImplementationOnce((_force, cb) => cb(null, { new_pm2_instance: true }))
+				.mockImplementationOnce((_force, cb) => cb(null, { new_pm2_instance: false }));
+
+			expect(processManager.hostsDaemon).toBe(false);
+			expect(await processManager.connect()).toBeOk();
+			expect(processManager.hostsDaemon).toBe(true);
+			expect(processManager.disconnect()).toBeOk();
+			expect(await processManager.connect()).toBeOk();
+			expect(processManager.hostsDaemon).toBe(true);
+		});
+
 		it("should handle connection errors", async () => {
 			const testError = new Error("Connection failed");
 			pm2.connect = vi.fn().mockImplementation((_force, callback) => callback(testError));

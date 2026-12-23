@@ -21,7 +21,7 @@ Apps to launch and monitor. Each app takes PM2 settings, window management optio
 
 <ConfigReference id="monitor-options" property="deleteExistingBeforeConnect" />
 
-Deletes existing PM2 processes before connecting, so startup begins clean. Use it for volatile apps or when node processes might quit unexpectedly.
+Deletes processes in an existing external PM2 daemon before connecting, so startup begins clean. Reconnecting to the controller’s own PM2 daemon leaves its processes alone. Use it for volatile apps or when node processes might quit unexpectedly.
 
 ### `windowsApi`
 

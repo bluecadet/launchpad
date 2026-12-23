@@ -80,6 +80,10 @@ export class BusManager {
 		}
 	}
 
+	get isConnected(): boolean {
+		return this.#bus !== null;
+	}
+
 	connect(): ResultAsync<void, Error> {
 		this.#logger.verbose("Connecting to PM2 bus");
 

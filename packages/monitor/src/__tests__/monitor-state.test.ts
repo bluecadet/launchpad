@@ -160,6 +160,33 @@ describe("LaunchpadMonitor - State Tracking", () => {
 			expect(lastStart.getTime()).toBeLessThanOrEqual(afterStart.getTime());
 		});
 
+		it("starts only missing apps when retrying a batch", async () => {
+			const { monitor } = await createTestMonitor({
+				apps: [
+					{ pm2: { name: "app-1", script: "app1.js" } },
+					{ pm2: { name: "app-2", script: "app2.js" } },
+				],
+			});
+			await monitor.executeCommand({ type: "monitor.start", appNames: "app-1" });
+			const firstStart = monitor.getState().apps["app-1"]?.lastStart;
+
+			expect(await monitor.executeCommand({ type: "monitor.start" })).toBeOk();
+			expect(ProcessManager.prototype.startProcess).toHaveBeenCalledTimes(2);
+			expect(monitor.getState().apps["app-1"]?.lastStart).toBe(firstStart);
+			expect(monitor.getState().apps["app-2"]?.status).toBe("online");
+
+			expect(await monitor.executeCommand({ type: "monitor.restart", appNames: "app-1" })).toBeOk();
+			expect(ProcessManager.prototype.startProcess).toHaveBeenCalledTimes(3);
+		});
+
+		it("does not rely on stale monitor state if the process exited", async () => {
+			const { monitor } = await createTestMonitor();
+			await monitor.executeCommand({ type: "monitor.start" });
+			processes = [];
+			expect(await monitor.executeCommand({ type: "monitor.start" })).toBeOk();
+			expect(ProcessManager.prototype.startProcess).toHaveBeenCalledTimes(2);
+		});
+
 		it("should handle multiple apps starting", async () => {
 			const { monitor } = await createTestMonitor({
 				apps: [

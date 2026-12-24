@@ -66,11 +66,11 @@
     "@bluecadet/launchpad-utils": "~4.1.1",
     "ansi-escapes": "^7.3.0",
     "chalk": "^6.0.1",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "jiti": "^2.6.1",
     "neverthrow": "^8.2.0",
-    "string-width": "^8.3.0",
-    "yargs": "^18.2.0",
+    "string-width": "^9.0.0",
+    "yargs": "^18.2.1",
     "zod": "^4.3.6"
   },
   "devDependencies": {
@@ -78,8 +78,8 @@
     "@bluecadet/launchpad-testing": "0.1.0",
     "@bluecadet/launchpad-tsconfig": "0.1.0",
     "@types/yargs": "^17.0.35",
-    "devalue": "^6.0.3",
-    "memfs": "^4.80.0"
+    "devalue": "^6.0.4",
+    "memfs": "^4.80.1"
   },
   "keywords": [
     "bluecadet",

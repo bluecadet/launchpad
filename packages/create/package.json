@@ -36,14 +36,14 @@
 	},
 	"homepage": "https://github.com/bluecadet/launchpad/packages/create",
 	"dependencies": {
-		"@clack/prompts": "^1.8.1",
+		"@clack/prompts": "^1.9.0",
 		"dedent": "^1.7.2"
 	},
 	"devDependencies": {
 		"@bluecadet/launchpad-testing": "0.1.0",
 		"@bluecadet/launchpad-tsconfig": "0.1.0",
 		"esbuild": "^0.28.2",
-		"memfs": "^4.80.0",
-		"vitest": "^5.0.5"
+		"memfs": "^4.80.1",
+		"vitest": "^5.1.2"
 	}
 }

@@ -118,17 +118,17 @@
   "homepage": "https://github.com/bluecadet/launchpad/packages/content",
   "dependencies": {
     "@bluecadet/launchpad-utils": "~4.1.1",
-    "@portabletext/markdown": "^2.9.1",
+    "@portabletext/markdown": "^2.10.2",
     "chalk": "^6.0.1",
-    "glob": "^14.0.3",
+    "glob": "^15.0.9",
     "http-cache-semantics": "~4.3.0",
-    "jsonpath-plus": "^11.2.2",
-    "ky": "^2.2.0",
-    "markdown-it": "^15.0.3",
+    "jsonpath-plus": "^11.3.0",
+    "ky": "^2.3.0",
+    "markdown-it": "^15.2.0",
     "neverthrow": "^8.2.0",
     "p-queue": "^10.0.0",
-    "qs": "^6.17.1",
-    "sanitize-html": "^2.18.1",
+    "qs": "^6.17.2",
+    "sanitize-html": "^2.19.0",
     "zod": "^4.3.6"
   },
   "peerDependencies": {
@@ -137,7 +137,7 @@
     "@sanity/image-url": "^1.1.0",
     "airtable": "^0.11.1",
     "contentful": "^9.3.7 || ^11.12.10",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "peerDependenciesMeta": {
     "@portabletext/markdown": {
@@ -165,19 +165,19 @@
   "devDependencies": {
     "@bluecadet/launchpad-testing": "0.1.0",
     "@bluecadet/launchpad-tsconfig": "0.1.0",
-    "@portabletext/markdown": "^2.9.1",
+    "@portabletext/markdown": "^2.10.2",
     "@portabletext/to-html": "6.0.0",
-    "@sanity/client": "^8.14.1",
-    "@sanity/image-url": "^2.0.3",
+    "@sanity/client": "^8.18.0",
+    "@sanity/image-url": "^2.2.0",
     "@types/http-cache-semantics": "^4.2.0",
     "@types/qs": "^6.15.0",
     "@types/sanitize-html": "^2.16.2",
     "airtable": "^0.12.2",
-    "contentful": "^11.12.10",
-    "immer": "^11.2.9",
-    "memfs": "^4.80.0",
-    "msw": "^3.0.3",
-    "sharp": "^0.35.5",
-    "vitest": "^5.0.5"
+    "contentful": "^11.12.11",
+    "immer": "^11.2.15",
+    "memfs": "^4.80.1",
+    "msw": "^3.0.13",
+    "sharp": "^0.35.6",
+    "vitest": "^5.1.2"
   }
 }
